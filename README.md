@@ -47,6 +47,7 @@ API : `GET /api/health` · `GET /api/info` (pod + version) · `GET|POST /api/tas
 ### Lab 2 — Pull Requests
 - Issue **#1** « Add Prometheus & Grafana monitoring » → branche `feature/monitoring` → **PR #3** avec `Fixes #1`.
 - Revue (commentaires), CI exécutée sur la PR, *merge commit* → l’issue #1 est fermée automatiquement.
+- Bug réel trouvé pendant les tests Kubernetes → issue **#5** → branche `fix/pg-pool-crash` → **PR #6** (`Fixes #5`).
 - **Règle de protection** sur `main` : PR obligatoire + *status check* `Test` obligatoire avant merge.
 
 ### Lab 3 — Pipeline CI/CD (GitHub Actions)
@@ -65,7 +66,9 @@ l’autoscaling se font ensuite depuis le portail (cf. Lab 4). Désactivé par d
 
 ### Lab 5 — Déploiement orchestré d’une application 3-tiers
 Voir la section [Kubernetes](#kubernetes-minikube) : Deployments + Services pour les 3 tiers, Secret/ConfigMap, PVC,
-probes readiness/liveness, `RollingUpdate` avec `maxUnavailable: 0`, scaling, rolling update et self-healing.
+probes readiness/liveness, `RollingUpdate` avec `maxUnavailable: 0` + hook `preStop`, scaling, rolling update et self-healing.
+Résultats réels (Minikube) dans [`docs/lab5-k8s-output.txt`](docs/lab5-k8s-output.txt) : **80/80 requêtes HTTP 200 pendant le
+rolling update v1→v2**, rollback, pod supprimé recréé, données conservées après suppression du pod PostgreSQL.
 
 ### Lab 6 — Monitoring Prometheus & Grafana
 `docker compose up -d` lance aussi Prometheus, Grafana, node-exporter et nginx-exporter. Grafana est **provisionné

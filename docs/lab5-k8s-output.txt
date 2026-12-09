@@ -1,0 +1,150 @@
+# Lab 5 - Kubernetes orchestration on Minikube (2026-12-09 17:25)
+
+$ kubectl get nodes
+NAME       STATUS   ROLES           AGE     VERSION
+minikube   Ready    control-plane   5m30s   v1.37.0
+
+$ kubectl get deploy,pods,svc,pvc
+NAME                       READY   UP-TO-DATE   AVAILABLE   AGE
+deployment.apps/backend    2/2     2            2           5m1s
+deployment.apps/frontend   2/2     2            2           5m1s
+deployment.apps/postgres   1/1     1            1           5m1s
+
+NAME                            READY   STATUS    RESTARTS   AGE
+pod/backend-549bbbbf8b-smqvj    1/1     Running   0          21s
+pod/backend-549bbbbf8b-zbpsf    1/1     Running   0          27s
+pod/frontend-54f57f849c-sxkt4   1/1     Running   0          5m1s
+pod/frontend-54f57f849c-xhdbb   1/1     Running   0          5m1s
+pod/postgres-86bc688dc5-qllwk   1/1     Running   0          117s
+
+NAME                 TYPE        CLUSTER-IP       EXTERNAL-IP   PORT(S)        AGE
+service/backend      ClusterIP   10.99.81.188     <none>        5000/TCP       5m1s
+service/frontend     NodePort    10.111.148.166   <none>        80:30080/TCP   5m1s
+service/kubernetes   ClusterIP   10.96.0.1        <none>        443/TCP        5m29s
+service/postgres     ClusterIP   10.110.225.237   <none>        5432/TCP       5m1s
+
+NAME                                 STATUS   VOLUME                                     CAPACITY   ACCESS MODES   STORAGECLASS   VOLUMEATTRIBUTESCLASS   AGE
+persistentvolumeclaim/postgres-pvc   Bound    pvc-b000dce8-3300-4480-851c-1226e6da8b6d   1Gi        RWO            standard       <unset>                 5m1s
+
+$ curl -s localhost:8081/api/health
+{"status":"ok","db":"up"}
+## Scaling
+
+$ kubectl scale deployment backend --replicas=3
+deployment.apps/backend scaled
+
+$ kubectl rollout status deployment/backend --timeout=120s
+Waiting for deployment "backend" rollout to finish: 2 of 3 updated replicas are available...
+deployment "backend" successfully rolled out
+
+$ kubectl get pods -l tier=backend -o wide
+NAME                       READY   STATUS    RESTARTS   AGE   IP            NODE       NOMINATED NODE   READINESS GATES
+backend-549bbbbf8b-8qpff   1/1     Running   0          6s    10.244.0.19   minikube   <none>           <none>
+backend-549bbbbf8b-smqvj   1/1     Running   0          27s   10.244.0.18   minikube   <none>           <none>
+backend-549bbbbf8b-zbpsf   1/1     Running   0          33s   10.244.0.17   minikube   <none>           <none>
+
+## Load balancing across backend pods (12 requests to /api/info)
+
+$ for i in $(seq 12); do curl -s localhost:8081/api/info; echo; done | sort | uniq -c
+      5 {"app":"StudyMate Lite","version":"v1","hostname":"backend-549bbbbf8b-8qpff"}
+      4 {"app":"StudyMate Lite","version":"v1","hostname":"backend-549bbbbf8b-smqvj"}
+      3 {"app":"StudyMate Lite","version":"v1","hostname":"backend-549bbbbf8b-zbpsf"}
+
+## Self-healing: delete one backend pod
+
+$ kubectl delete pod backend-549bbbbf8b-8qpff --wait=false
+pod "backend-549bbbbf8b-8qpff" deleted from default namespace
+
+$ kubectl get pods -l tier=backend
+NAME                       READY   STATUS        RESTARTS   AGE
+backend-549bbbbf8b-8qpff   1/1     Terminating   0          9s
+backend-549bbbbf8b-b2vql   0/1     Running       0          2s
+backend-549bbbbf8b-smqvj   1/1     Running       0          30s
+backend-549bbbbf8b-zbpsf   1/1     Running       0          36s
+
+$ kubectl rollout status deployment/backend --timeout=120s
+Waiting for deployment "backend" rollout to finish: 2 of 3 updated replicas are available...
+Waiting for deployment "backend" rollout to finish: 2 of 3 updated replicas are available...
+deployment "backend" successfully rolled out
+
+$ kubectl get pods -l tier=backend
+NAME                       READY   STATUS    RESTARTS   AGE
+backend-549bbbbf8b-b2vql   1/1     Running   0          6s
+backend-549bbbbf8b-smqvj   1/1     Running   0          34s
+backend-549bbbbf8b-zbpsf   1/1     Running   0          40s
+
+## Rolling update to v2 (maxUnavailable=0 + preStop) while traffic keeps flowing
+
+$ kubectl set env deployment/backend APP_VERSION=v2
+deployment.apps/backend env updated
+
+$ kubectl rollout status deployment/backend --timeout=180s
+Waiting for deployment "backend" rollout to finish: 1 out of 3 new replicas have been updated...
+Waiting for deployment "backend" rollout to finish: 1 out of 3 new replicas have been updated...
+Waiting for deployment "backend" rollout to finish: 1 out of 3 new replicas have been updated...
+Waiting for deployment "backend" rollout to finish: 2 out of 3 new replicas have been updated...
+Waiting for deployment "backend" rollout to finish: 2 out of 3 new replicas have been updated...
+Waiting for deployment "backend" rollout to finish: 2 out of 3 new replicas have been updated...
+Waiting for deployment "backend" rollout to finish: 2 out of 3 new replicas have been updated...
+Waiting for deployment "backend" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "backend" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "backend" rollout to finish: 1 old replicas are pending termination...
+deployment "backend" successfully rolled out
+
+HTTP status codes during the rolling update:
+     80 200
+
+$ curl -s localhost:8081/api/info
+{"app":"StudyMate Lite","version":"v2","hostname":"backend-765bcd4c5c-dvhjs"}
+$ kubectl rollout history deployment/backend
+deployment.apps/backend 
+REVISION  CHANGE-CAUSE
+2         <none>
+3         <none>
+4         <none>
+5         <none>
+6         <none>
+
+
+## Rollback
+
+$ kubectl rollout undo deployment/backend
+Warning: resource deployments/backend was previously managed with 'kubectl apply'. Rolling back will not update the kubectl.kubernetes.io/last-applied-configuration annotation, which may cause unexpected behavior on future 'kubectl apply' operations. Consider using 'kubectl apply' with your previous configuration file instead.
+deployment.apps/backend rolled back
+
+$ kubectl rollout status deployment/backend --timeout=180s
+Waiting for deployment "backend" rollout to finish: 1 out of 3 new replicas have been updated...
+Waiting for deployment "backend" rollout to finish: 1 out of 3 new replicas have been updated...
+Waiting for deployment "backend" rollout to finish: 1 out of 3 new replicas have been updated...
+Waiting for deployment "backend" rollout to finish: 2 out of 3 new replicas have been updated...
+Waiting for deployment "backend" rollout to finish: 2 out of 3 new replicas have been updated...
+Waiting for deployment "backend" rollout to finish: 2 out of 3 new replicas have been updated...
+Waiting for deployment "backend" rollout to finish: 2 out of 3 new replicas have been updated...
+Waiting for deployment "backend" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "backend" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "backend" rollout to finish: 1 old replicas are pending termination...
+deployment "backend" successfully rolled out
+
+$ curl -s localhost:8081/api/info
+{"app":"StudyMate Lite","version":"v1","hostname":"backend-549bbbbf8b-f7b9v"}
+## Persistence + resilience: delete the postgres pod
+
+$ curl -s localhost:8081/api/tasks
+[{"id":1,"title":"Deployed on Kubernetes","course":"DevOps","done":false,"created_at":"2026-12-09T16:21:22.739Z"}]
+$ kubectl delete pod -l tier=database
+pod "postgres-86bc688dc5-qllwk" deleted from default namespace
+
+$ kubectl rollout status deployment/postgres --timeout=120s
+Waiting for deployment "postgres" rollout to finish: 0 of 1 updated replicas are available...
+deployment "postgres" successfully rolled out
+
+$ curl -s localhost:8081/api/tasks
+[{"id":1,"title":"Deployed on Kubernetes","course":"DevOps","done":false,"created_at":"2026-12-09T16:21:22.739Z"}]
+$ kubectl get pods
+NAME                        READY   STATUS    RESTARTS   AGE
+backend-549bbbbf8b-f7b9v    1/1     Running   0          32s
+backend-549bbbbf8b-x47sl    1/1     Running   0          26s
+backend-549bbbbf8b-zp2zg    1/1     Running   0          20s
+frontend-54f57f849c-sxkt4   1/1     Running   0          6m13s
+frontend-54f57f849c-xhdbb   1/1     Running   0          6m13s
+postgres-86bc688dc5-xcsl5   1/1     Running   0          12s
