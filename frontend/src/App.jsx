@@ -70,14 +70,14 @@ export default function App() {
       <header>
         <div>
           <h1>StudyMate <span>Lite</span></h1>
-          <p className="sub">Planificateur de révisions · React → Node.js → PostgreSQL</p>
+          <p className="sub">Study planner · React → Node.js → PostgreSQL</p>
         </div>
-        <button className="ghost" onClick={refresh} title="Recharger (montre quel pod répond)">↻</button>
+        <button className="ghost" onClick={refresh} title="Refresh (shows which pod answers)">↻</button>
       </header>
 
       <section className="status">
         <div>
-          <label>Pod backend</label>
+          <label>Backend pod</label>
           <strong>{info?.hostname ?? '…'}</strong>
         </div>
         <div>
@@ -85,11 +85,11 @@ export default function App() {
           <strong className="version">{info?.version ?? '…'}</strong>
         </div>
         <div>
-          <label>Base de données</label>
+          <label>Database</label>
           <strong className={health?.db === 'up' ? 'ok' : 'ko'}>{health?.db ?? '…'}</strong>
         </div>
         <div>
-          <label>Progression</label>
+          <label>Progress</label>
           <strong>{pct}%</strong>
         </div>
       </section>
@@ -100,22 +100,22 @@ export default function App() {
         <input
           value={title}
           onChange={(e) => setTitle(e.target.value)}
-          placeholder="Nouvelle tâche, ex. « Réviser Kubernetes »"
+          placeholder="New task, e.g. “Revise Kubernetes”"
           maxLength={200}
         />
         <select value={course} onChange={(e) => setCourse(e.target.value)}>
           <option>DevOps</option>
           <option>Cloud Computing</option>
-          <option>Sécurité</option>
+          <option>Security</option>
           <option>Android</option>
           <option>Deep Learning</option>
         </select>
-        <button type="submit">Ajouter</button>
+        <button type="submit">Add</button>
       </form>
 
       {error && <p className="error">⚠ {error}</p>}
 
-      {tasks.length === 0 && !error && <p className="empty">Aucune tâche pour l’instant.</p>}
+      {tasks.length === 0 && !error && <p className="empty">No tasks yet.</p>}
 
       {groupByCourse(tasks).map((g) => (
         <section key={g.course} className="group">
@@ -127,14 +127,14 @@ export default function App() {
                   <input type="checkbox" checked={t.done} onChange={() => toggle(t)} />
                   <span>{t.title}</span>
                 </label>
-                <button className="ghost" onClick={() => remove(t)} aria-label="Supprimer">✕</button>
+                <button className="ghost" onClick={() => remove(t)} aria-label="Delete">✕</button>
               </li>
             ))}
           </ul>
         </section>
       ))}
 
-      <footer>Mini-projet DevOps · Git · GitHub Actions · Docker · Kubernetes · Prometheus/Grafana</footer>
+      <footer>DevOps mini-project · Git · GitHub Actions · Docker · Kubernetes · Prometheus/Grafana</footer>
     </div>
   );
 }
