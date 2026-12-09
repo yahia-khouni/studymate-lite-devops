@@ -13,6 +13,12 @@ async function createPostgresRepo(config = {}) {
     ...config,
   });
 
+  // An idle client losing its connection (e.g. the PostgreSQL pod restarts) emits 'error' on the pool.
+  // Without a listener Node treats it as an uncaught exception and the whole API crashes.
+  pool.on('error', (err) => {
+    console.error('PostgreSQL idle client error (will reconnect on next query):', err.message);
+  });
+
   for (let attempt = 1; ; attempt++) {
     try {
       await pool.query(`
