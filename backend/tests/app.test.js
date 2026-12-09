@@ -82,6 +82,15 @@ describe('StudyMate Lite API', () => {
     expect(res.status).toBe(500);
   });
 
+  test('health recovers after a transient database outage', async () => {
+    let up = false;
+    const flaky = { ...createMemoryRepo(), ping: async () => { if (!up) throw new Error('restarting'); } };
+    const flakyApp = createApp(flaky);
+    expect((await request(flakyApp).get('/api/health')).status).toBe(503);
+    up = true;
+    expect((await request(flakyApp).get('/api/health')).status).toBe(200);
+  });
+
   test('exposes Prometheus metrics', async () => {
     await request(app).get('/api/tasks');
     const res = await request(app).get('/metrics');

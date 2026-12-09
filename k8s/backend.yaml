@@ -31,6 +31,7 @@ spec:
         prometheus.io/port: "5000"
         prometheus.io/path: /metrics
     spec:
+      terminationGracePeriodSeconds: 30
       containers:
         - name: backend
           image: ghcr.io/yahia-khouni/studymate-lite-backend:latest
@@ -47,6 +48,12 @@ spec:
               valueFrom: { secretKeyRef: { name: postgres-secret, key: POSTGRES_PASSWORD } }
             - name: DB_NAME
               valueFrom: { secretKeyRef: { name: postgres-secret, key: POSTGRES_DB } }
+          lifecycle:
+            preStop:
+              # Keep serving a few seconds after the pod is removed from the Service endpoints,
+              # so in-flight / already-routed requests are not refused during a rolling update.
+              exec:
+                command: ["sleep", "5"]
           readinessProbe:
             httpGet: { path: /api/health, port: 5000 }
             initialDelaySeconds: 3
