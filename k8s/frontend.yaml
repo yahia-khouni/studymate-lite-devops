@@ -1,0 +1,42 @@
+# ---------- Frontend (React + nginx): Deployment + NodePort Service ----------
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+  labels: { app: studymate, tier: frontend }
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: studymate, tier: frontend }
+  template:
+    metadata:
+      labels: { app: studymate, tier: frontend }
+    spec:
+      containers:
+        - name: frontend
+          image: ghcr.io/yahia-khouni/studymate-lite-frontend:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 80
+          env:
+            - name: BACKEND_URL
+              value: http://backend:5000
+          readinessProbe:
+            httpGet: { path: /, port: 80 }
+            periodSeconds: 5
+          resources:
+            requests: { cpu: 20m, memory: 32Mi }
+            limits: { cpu: 200m, memory: 128Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+  labels: { app: studymate, tier: frontend }
+spec:
+  type: NodePort
+  selector: { app: studymate, tier: frontend }
+  ports:
+    - port: 80
+      targetPort: 80
+      nodePort: 30080

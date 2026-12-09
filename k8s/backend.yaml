@@ -1,0 +1,71 @@
+# ---------- Backend API: ConfigMap + Deployment + Service ----------
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: backend-config
+  labels: { app: studymate, tier: backend }
+data:
+  DB_HOST: postgres
+  DB_PORT: "5432"
+  APP_VERSION: v1
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  labels: { app: studymate, tier: backend }
+spec:
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0     # zero-downtime: never drop below the desired replicas
+      maxSurge: 1
+  selector:
+    matchLabels: { app: studymate, tier: backend }
+  template:
+    metadata:
+      labels: { app: studymate, tier: backend }
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "5000"
+        prometheus.io/path: /metrics
+    spec:
+      containers:
+        - name: backend
+          image: ghcr.io/yahia-khouni/studymate-lite-backend:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 5000
+          envFrom:
+            - configMapRef:
+                name: backend-config
+          env:
+            - name: DB_USER
+              valueFrom: { secretKeyRef: { name: postgres-secret, key: POSTGRES_USER } }
+            - name: DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: postgres-secret, key: POSTGRES_PASSWORD } }
+            - name: DB_NAME
+              valueFrom: { secretKeyRef: { name: postgres-secret, key: POSTGRES_DB } }
+          readinessProbe:
+            httpGet: { path: /api/health, port: 5000 }
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /api/info, port: 5000 }
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+  labels: { app: studymate, tier: backend }
+spec:
+  selector: { app: studymate, tier: backend }
+  ports:
+    - port: 5000
+      targetPort: 5000
