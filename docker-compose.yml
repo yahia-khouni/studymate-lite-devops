@@ -1,0 +1,49 @@
+# StudyMate Lite - 3-tier stack (Lab 5, step 2) + monitoring (Lab 6)
+#   docker compose up -d --build
+#   App:        http://localhost:8080
+#   Prometheus: http://localhost:9090
+#   Grafana:    http://localhost:3000  (admin / admin)
+services:
+  db:
+    image: postgres:15-alpine
+    container_name: studymate-db
+    environment:
+      POSTGRES_USER: studymate
+      POSTGRES_PASSWORD: studymate
+      POSTGRES_DB: studymate
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U studymate"]
+      interval: 5s
+      retries: 10
+
+  backend:
+    build: ./backend
+    image: ghcr.io/yahia-khouni/studymate-lite-backend:latest
+    container_name: studymate-backend
+    environment:
+      DB_HOST: db
+      DB_USER: studymate
+      DB_PASSWORD: studymate
+      DB_NAME: studymate
+      APP_VERSION: v1-compose
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "5000:5000"
+
+  frontend:
+    build: ./frontend
+    image: ghcr.io/yahia-khouni/studymate-lite-frontend:latest
+    container_name: studymate-frontend
+    environment:
+      BACKEND_URL: http://backend:5000
+    depends_on:
+      - backend
+    ports:
+      - "8080:80"
+
+volumes:
+  pgdata:
