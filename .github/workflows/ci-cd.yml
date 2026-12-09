@@ -1,0 +1,199 @@
+# CI/CD pipeline - Lab 3 (test -> build Docker image -> push -> deploy) + Lab 5 (deploy to Kubernetes)
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  REGISTRY: ghcr.io
+  BACKEND_IMAGE: ghcr.io/${{ github.repository_owner }}/studymate-lite-backend
+  FRONTEND_IMAGE: ghcr.io/${{ github.repository_owner }}/studymate-lite-frontend
+
+jobs:
+  # ---------------------------------------------------------------- 1. TEST
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Backend - install dependencies
+        working-directory: backend
+        run: npm ci
+
+      - name: Backend - unit tests (Jest + Supertest)
+        working-directory: backend
+        run: npm test
+
+      - name: Frontend - install dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Frontend - unit tests (Vitest)
+        working-directory: frontend
+        run: npm test
+
+      - name: Frontend - production build
+        working-directory: frontend
+        run: npm run build
+
+  # ---------------------------------------------------------------- 2. BUILD & PUSH
+  build:
+    name: Build & push Docker images
+    needs: test                      # starts only if the tests pass
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    env:
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+      SOURCE_LABEL: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Optional: also push to Docker Hub when the secrets exist (Lab 3 variant)
+      - name: Log in to Docker Hub (optional)
+        if: env.DOCKERHUB_USERNAME != ''
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build backend image
+        run: |
+          docker build --label $SOURCE_LABEL -t $BACKEND_IMAGE:${{ github.sha }} -t $BACKEND_IMAGE:latest backend
+
+      - name: Build frontend image
+        run: |
+          docker build --label $SOURCE_LABEL -t $FRONTEND_IMAGE:${{ github.sha }} -t $FRONTEND_IMAGE:latest frontend
+
+      - name: Push images to GHCR
+        run: |
+          docker push $BACKEND_IMAGE:${{ github.sha }}
+          docker push $BACKEND_IMAGE:latest
+          docker push $FRONTEND_IMAGE:${{ github.sha }}
+          docker push $FRONTEND_IMAGE:latest
+
+      - name: Push images to Docker Hub (optional)
+        if: env.DOCKERHUB_USERNAME != ''
+        run: |
+          for svc in backend frontend; do
+            src=ghcr.io/${{ github.repository_owner }}/studymate-lite-$svc
+            dst=$DOCKERHUB_USERNAME/studymate-lite-$svc
+            docker tag $src:${{ github.sha }} $dst:${{ github.sha }}
+            docker tag $src:latest $dst:latest
+            docker push $dst:${{ github.sha }}
+            docker push $dst:latest
+          done
+
+  # ---------------------------------------------------------------- 3. DEPLOY (Kubernetes)
+  deploy:
+    name: Deploy to Kubernetes (kind)
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Create Kubernetes cluster (kind)
+        uses: helm/kind-action@v1
+        with:
+          cluster_name: studymate
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Pull the images built for this commit and load them into the cluster
+        run: |
+          docker pull $BACKEND_IMAGE:${{ github.sha }}
+          docker pull $FRONTEND_IMAGE:${{ github.sha }}
+          kind load docker-image $BACKEND_IMAGE:${{ github.sha }} --name studymate
+          kind load docker-image $FRONTEND_IMAGE:${{ github.sha }} --name studymate
+
+      - name: kubectl apply
+        run: kubectl apply -f k8s/
+
+      - name: Point deployments at this commit's images (rolling update)
+        run: |
+          kubectl set image deployment/backend backend=$BACKEND_IMAGE:${{ github.sha }}
+          kubectl set image deployment/frontend frontend=$FRONTEND_IMAGE:${{ github.sha }}
+          kubectl set env deployment/backend APP_VERSION=${GITHUB_SHA::7}
+
+      - name: Wait for rollout
+        run: |
+          kubectl rollout status deployment/postgres --timeout=180s
+          kubectl rollout status deployment/backend --timeout=180s
+          kubectl rollout status deployment/frontend --timeout=180s
+          kubectl get pods,svc -o wide
+
+      - name: Smoke test through the frontend service
+        run: |
+          kubectl port-forward svc/frontend 8080:80 &
+          sleep 5
+          curl -sf http://localhost:8080/ | grep -q "StudyMate"
+          curl -sf http://localhost:8080/api/health | tee /dev/stderr | grep -q '"db":"up"'
+          curl -sf -X POST -H 'Content-Type: application/json' -d '{"title":"CI smoke test","course":"DevOps"}' http://localhost:8080/api/tasks
+          curl -sf http://localhost:8080/api/tasks | grep -q "CI smoke test"
+
+      - name: Test scaling
+        run: |
+          kubectl scale deployment backend --replicas=3
+          kubectl rollout status deployment/backend --timeout=120s
+          kubectl get pods -l tier=backend
+
+      - name: Show logs on failure
+        if: failure()
+        run: |
+          kubectl get all
+          kubectl describe pods
+          kubectl logs -l tier=backend --tail=50 || true
+
+  # ---------------------------------------------------------------- 4. DEPLOY (Azure, optional - Lab 3/4)
+  deploy-azure:
+    name: Deploy to Azure Web App (optional)
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      AZURE_WEBAPP_NAME: ${{ vars.AZURE_WEBAPP_NAME }}
+    steps:
+      - name: Skip when Azure is not configured
+        if: env.AZURE_WEBAPP_NAME == ''
+        run: echo "Set the AZURE_WEBAPP_NAME variable and AZURE_CREDENTIALS secret to enable Azure deployment."
+
+      - name: Log in to Azure
+        if: env.AZURE_WEBAPP_NAME != ''
+        uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Deploy frontend container to Azure Web App (staging slot)
+        if: env.AZURE_WEBAPP_NAME != ''
+        uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ env.AZURE_WEBAPP_NAME }}
+          slot-name: staging
+          images: ${{ env.FRONTEND_IMAGE }}:${{ github.sha }}
