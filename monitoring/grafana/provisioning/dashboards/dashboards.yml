@@ -1,0 +1,7 @@
+apiVersion: 1
+providers:
+  - name: StudyMate
+    folder: StudyMate
+    type: file
+    options:
+      path: /var/lib/grafana/dashboards
