@@ -1,0 +1,27 @@
+$ git switch -c dev
+Switched to a new branch 'dev'
+$ git push -u origin dev
+remote: Create a pull request for 'dev' on GitHub by visiting:        
+remote:      https://github.com/yahia-khouni/studymate-lite-devops/pull/new/dev        
+To https://github.com/yahia-khouni/studymate-lite-devops.git
+ * [new branch]      dev -> dev
+branch 'dev' set up to track 'origin/dev'.
+$ gh api -X DELETE repos/yahia-khouni/studymate-lite-devops/git/refs/heads/dev   # delete dev on the server
+deleted
+$ git branch -a
+* dev
+  main
+  remotes/origin/dev
+  remotes/origin/main
+$ git switch main && git branch -d dev
+Switched to branch 'main'
+M	docker-compose.yml
+Your branch is up to date with 'origin/main'.
+Deleted branch dev (was b4fb7cf).
+$ git fetch --prune
+From https://github.com/yahia-khouni/studymate-lite-devops
+ - [deleted]         (none)     -> origin/dev
+$ git branch -a
+* main
+  remotes/origin/HEAD -> origin/main
+  remotes/origin/main
