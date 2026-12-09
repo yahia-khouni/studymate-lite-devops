@@ -133,6 +133,6 @@ frontend/           React + Vite, nginx.conf.template, multi-stage Dockerfile
 k8s/                postgres.yaml, backend.yaml, frontend.yaml
 monitoring/         prometheus.yml, alert.rules.yml, grafana/ (provisioning + dashboard)
 .github/workflows/  ci-cd.yml
-docs/               command outputs for the report, presentation script
+docs/               command outputs for the report
 docker-compose.yml  full stack (3 tiers + monitoring)
 ```
