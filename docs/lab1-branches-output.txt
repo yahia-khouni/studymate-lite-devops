@@ -25,3 +25,16 @@ $ git branch -a
 * main
   remotes/origin/HEAD -> origin/main
   remotes/origin/main
+$ git fetch
+From https://github.com/yahia-khouni/studymate-lite-devops
+ * [new branch]      release    -> origin/release
+$ git switch release   # creates local branch tracking origin/release
+Switched to a new branch 'release'
+branch 'release' set up to track 'origin/release'.
+$ git branch -vv
+  docs/demo-script   34313e7 [origin/docs/demo-script] docs: presentation script and Kubernetes demo output (scaling, rolling update, rollback, persistence)
+  docs/readme        279f065 [origin/docs/readme] docs: README with architecture, lab mapping and run/demo instructions
+  feature/monitoring 7cc19bc [origin/feature/monitoring] feat(monitoring): Prometheus, Grafana, node-exporter and nginx exporter
+  fix/pg-pool-crash  8d53304 [origin/fix/pg-pool-crash] fix(backend): survive PostgreSQL restarts and drain pods gracefully on rolling updates
+  main               694190d [origin/main] Merge pull request #6 from yahia-khouni/fix/pg-pool-crash
+* release            694190d [origin/release] Merge pull request #6 from yahia-khouni/fix/pg-pool-crash
