@@ -1,85 +1,85 @@
-# StudyMate Lite — Mini-projet DevOps
+# StudyMate Lite — DevOps mini-project
 
 [![CI/CD](https://github.com/yahia-khouni/studymate-lite-devops/actions/workflows/ci-cd.yml/badge.svg)](https://github.com/yahia-khouni/studymate-lite-devops/actions/workflows/ci-cd.yml)
 
-Application 3-tiers de planification de révisions (version allégée de mon projet **StudyMate**) utilisée comme support pour
-appliquer toute la chaîne DevOps vue dans les labs : **Git/GitHub → Pull Requests → CI/CD GitHub Actions → Docker →
-Kubernetes → Monitoring Prometheus/Grafana**.
+A 3-tier study-planning application (a lighter version of my **StudyMate** project) used as the vehicle for
+the whole DevOps chain covered in the labs: **Git/GitHub → Pull Requests → CI/CD with GitHub Actions → Docker →
+Kubernetes → Prometheus/Grafana monitoring**.
 
-> **Pourquoi une version « Lite » ?** Le projet StudyMate complet dépend de MySQL, Redis, ChromaDB, d’un service mail et
-> d’API d’IA (clés privées). Le Lab 5 demande explicitement *React + API Node.js + PostgreSQL* : j’ai donc extrait le cœur
-> fonctionnel (gestion de tâches de révision par cours) dans une application légère, testable et facilement orchestrable.
+> **Why a "Lite" version?** The full StudyMate project depends on MySQL, Redis, ChromaDB, a mail service and
+> AI APIs (private keys). Lab 5 explicitly asks for *React + Node.js API + PostgreSQL*, so I extracted the functional
+> core (study tasks managed per course) into a light application that is easy to test and to orchestrate.
 
 ## Architecture
 
 ```
             ┌────────────── Kubernetes (Minikube) / docker compose ──────────────┐
- navigateur │  frontend (React + nginx)  ──/api──▶  backend (Node/Express)  ──▶  postgres:15
+ browser    │  frontend (React + nginx)  ──/api──▶  backend (Node/Express)  ──▶  postgres:15
  :30080 ───▶│  Deployment x2, NodePort         Deployment x2, ClusterIP        Deployment + PVC
             │                                     │ /metrics                                 │
             └─────────────────────────────────────┼──────────────────────────────────────────┘
                                                   ▼
-                           Prometheus  ──▶  Grafana (dashboard provisionné)
-                           (+ node-exporter, nginx-exporter, règles d’alerte)
+                           Prometheus  ──▶  Grafana (provisioned dashboard)
+                           (+ node-exporter, nginx-exporter, alert rules)
 ```
 
-| Tier | Techno | Dossier |
+| Tier | Technology | Folder |
 |---|---|---|
-| Frontend | React 18 + Vite, servi par nginx (reverse proxy `/api`) | `frontend/` |
+| Frontend | React 18 + Vite, served by nginx (`/api` reverse proxy) | `frontend/` |
 | Backend | Node.js 20 + Express, `pg`, `prom-client` | `backend/` |
-| Base de données | PostgreSQL 15 (image officielle) | `k8s/postgres.yaml` |
+| Database | PostgreSQL 15 (official image) | `k8s/postgres.yaml` |
 | CI/CD | GitHub Actions | `.github/workflows/ci-cd.yml` |
-| Orchestration | Kubernetes (Minikube en local, kind dans la CI) | `k8s/` |
+| Orchestration | Kubernetes (Minikube locally, kind in CI) | `k8s/` |
 | Monitoring | Prometheus + Grafana + exporters | `monitoring/` |
 
-API : `GET /api/health` · `GET /api/info` (pod + version) · `GET|POST /api/tasks` · `PATCH|DELETE /api/tasks/:id` · `GET /metrics`
+API: `GET /api/health` · `GET /api/info` (pod + version) · `GET|POST /api/tasks` · `PATCH|DELETE /api/tasks/:id` · `GET /metrics`
 
 ---
 
-## Correspondance avec les labs
+## How the labs map onto the project
 
-### Lab 1 — Gestion de versions avec Git & GitHub
-- Dépôt initialisé localement, historique en commits atomiques (*conventional commits*) : `git log --oneline`.
-- Staging sélectif (`git add <fichier>`), comparaison (`git diff`), historique (`git log`, onglet *Commits* GitHub).
-- Branches : création / publication / suppression côté serveur / `git fetch --prune` → voir [`docs/lab1-branches-output.txt`](docs/lab1-branches-output.txt).
-- Branche `release` créée depuis GitHub puis récupérée localement ; **release `v1.1`** taguée.
+### Lab 1 — Version control with Git & GitHub
+- Repository initialised locally, history in small focused commits (*conventional commits*): `git log --oneline`.
+- Selective staging (`git add <file>`), comparison (`git diff`), history (`git log`, GitHub *Commits* tab).
+- Branches: create / publish / delete on the server / `git fetch --prune` → see [`docs/lab1-branches-output.txt`](docs/lab1-branches-output.txt).
+- `release` branch created on GitHub then fetched locally; **release `v1.1`** tagged.
 
-### Lab 2 — Pull Requests
-- Issue **#1** « Add Prometheus & Grafana monitoring » → branche `feature/monitoring` → **PR #3** avec `Fixes #1`.
-- Revue (commentaires), CI exécutée sur la PR, *merge commit* → l’issue #1 est fermée automatiquement.
-- Bug réel trouvé pendant les tests Kubernetes → issue **#5** → branche `fix/pg-pool-crash` → **PR #6** (`Fixes #5`).
-- **Règle de protection** sur `main` : PR obligatoire + *status check* `Test` obligatoire avant merge.
+### Lab 2 — Pull requests
+- Issue **#1** "Add Prometheus & Grafana monitoring" → branch `feature/monitoring` → **PR #3** with `Fixes #1`.
+- Review (comments), CI run on the PR, *merge commit* → issue #1 closed automatically.
+- Real bug found during the Kubernetes tests → issue **#5** → branch `fix/pg-pool-crash` → **PR #6** (`Fixes #5`).
+- **Protection rule** on `main`: PR required + `Test` *status check* required before merging.
 
-### Lab 3 — Pipeline CI/CD (GitHub Actions)
-Déclenché sur `push` vers `main` (et sur chaque PR pour les tests) :
-1. **Test** : `npm ci` + tests unitaires backend (Jest/Supertest, ~96 % de couverture) et frontend (Vitest) + build.
-2. **Build** (`needs: test`) : construction des images Docker backend & frontend, tag `${{ github.sha }}` + `latest`,
-   push sur **GitHub Container Registry** (`GITHUB_TOKEN`, aucun secret à gérer). Push Docker Hub optionnel si les secrets
-   `DOCKERHUB_USERNAME` / `DOCKERHUB_TOKEN` existent.
-3. **Deploy** (`needs: build`) : cluster Kubernetes éphémère (kind), `kubectl apply -f k8s/`, `kubectl set image` sur
-   l’image du commit (rolling update), attente du rollout, **smoke tests** HTTP, test de scaling à 3 réplicas.
-4. **Deploy Azure** (optionnel) : job `azure/webapps-deploy` activé dès que `AZURE_CREDENTIALS` + `AZURE_WEBAPP_NAME` sont configurés.
+### Lab 3 — CI/CD pipeline (GitHub Actions)
+Triggered on `push` to `main` (and on every PR for the tests):
+1. **Test**: `npm ci` + backend unit tests (Jest/Supertest, ~96 % coverage) and frontend tests (Vitest) + build.
+2. **Build** (`needs: test`): builds the backend & frontend Docker images, tags `${{ github.sha }}` + `latest`,
+   pushes to **GitHub Container Registry** (`GITHUB_TOKEN`, no secret to manage). Optional Docker Hub push if the
+   `DOCKERHUB_USERNAME` / `DOCKERHUB_TOKEN` secrets exist.
+3. **Deploy** (`needs: build`): throwaway Kubernetes cluster (kind), `kubectl apply -f k8s/`, `kubectl set image` to
+   the commit's image (rolling update), waits for the rollout, HTTP **smoke tests**, scaling test to 3 replicas.
+4. **Deploy Azure** (optional): `azure/webapps-deploy` job, enabled once `AZURE_CREDENTIALS` + `AZURE_WEBAPP_NAME` are set.
 
 ### Lab 4 — Azure Web App
-Le job `deploy-azure` déploie l’image dans le *slot* `staging` d’une Web App ; le swap staging → production et
-l’autoscaling se font ensuite depuis le portail (cf. Lab 4). Désactivé par défaut (pas d’abonnement Azure configuré).
+The `deploy-azure` job deploys the image to the `staging` *slot* of a Web App; the staging → production swap and
+autoscaling are then done from the portal (see Lab 4). Disabled by default (no Azure subscription configured).
 
-### Lab 5 — Déploiement orchestré d’une application 3-tiers
-Voir la section [Kubernetes](#kubernetes-minikube) : Deployments + Services pour les 3 tiers, Secret/ConfigMap, PVC,
-probes readiness/liveness, `RollingUpdate` avec `maxUnavailable: 0` + hook `preStop`, scaling, rolling update et self-healing.
-Résultats réels (Minikube) dans [`docs/lab5-k8s-output.txt`](docs/lab5-k8s-output.txt) : **80/80 requêtes HTTP 200 pendant le
-rolling update v1→v2**, rollback, pod supprimé recréé, données conservées après suppression du pod PostgreSQL.
+### Lab 5 — Orchestrated deployment of a 3-tier application
+See the [Kubernetes](#kubernetes-minikube) section: Deployments + Services for the 3 tiers, Secret/ConfigMap, PVC,
+readiness/liveness probes, `RollingUpdate` with `maxUnavailable: 0` + `preStop` hook, scaling, rolling update and self-healing.
+Real results (Minikube) in [`docs/lab5-k8s-output.txt`](docs/lab5-k8s-output.txt): **80/80 requests returned HTTP 200 during the
+v1→v2 rolling update**, rollback, deleted pod recreated, data kept after deleting the PostgreSQL pod.
 
-### Lab 6 — Monitoring Prometheus & Grafana
-`docker compose up -d` lance aussi Prometheus, Grafana, node-exporter et nginx-exporter. Grafana est **provisionné
-automatiquement** (data source + dashboard *StudyMate Lite*). Le backend expose des métriques métier
-(`http_requests_total`, `http_request_duration_seconds`, `studymate_tasks_created_total`) + métriques Node.js.
+### Lab 6 — Prometheus & Grafana monitoring
+`docker compose up -d` also starts Prometheus, Grafana, node-exporter and nginx-exporter. Grafana is **provisioned
+automatically** (data source + *StudyMate Lite* dashboard). The backend exposes application metrics
+(`http_requests_total`, `http_request_duration_seconds`, `studymate_tasks_created_total`) + Node.js metrics.
 
 ---
 
-## Lancer le projet
+## Running the project
 
-### 1. En local avec Docker Compose (app + monitoring)
+### 1. Locally with Docker Compose (app + monitoring)
 ```powershell
 docker compose up -d --build
 ```
@@ -90,7 +90,7 @@ docker compose up -d --build
 | Prometheus | http://localhost:9090 (Status → Targets) |
 | Grafana | http://localhost:3000 — `admin` / `admin` → Dashboards → StudyMate |
 
-Générer du trafic pour le dashboard :
+Generate traffic for the dashboard:
 ```powershell
 1..200 | % { Invoke-RestMethod http://localhost:8080/api/tasks | Out-Null }
 ```
@@ -98,41 +98,41 @@ Générer du trafic pour le dashboard :
 ### Kubernetes (Minikube)
 ```powershell
 minikube start --driver=docker
-# construire les images directement dans le cluster
+# build the images directly inside the cluster
 minikube image build -t ghcr.io/yahia-khouni/studymate-lite-backend:latest backend
 minikube image build -t ghcr.io/yahia-khouni/studymate-lite-frontend:latest frontend
 kubectl apply -f k8s/
 kubectl get pods,svc
-minikube service frontend --url        # ouvre l'app (NodePort 30080)
+minikube service frontend --url        # opens the app (NodePort 30080)
 ```
 
-Démonstrations d’orchestration :
+Orchestration demos:
 ```powershell
-# Scalabilité
+# Scaling
 kubectl scale deployment backend --replicas=3
 kubectl get pods -l tier=backend -o wide
 
-# Self-healing : supprimer un pod -> Kubernetes le recrée
+# Self-healing: delete a pod -> Kubernetes recreates it
 kubectl delete pod -l tier=backend --wait=false; kubectl get pods -w
 
-# Rolling update : nouvelle version sans interruption
+# Rolling update: new version without downtime
 kubectl set env deployment/backend APP_VERSION=v2
 kubectl rollout status deployment/backend
 kubectl rollout history deployment/backend
 kubectl rollout undo deployment/backend      # rollback
 ```
-Dans l’UI, la carte **Pod backend** affiche le pod qui a répondu (cliquer ↻ pour voir le load-balancing) et la carte
-**Version** passe de `v1` à `v2` pendant le rolling update.
+In the UI, the **Backend pod** card shows which pod answered (click ↻ to see the load balancing) and the
+**Version** card goes from `v1` to `v2` during the rolling update.
 
 ---
 
 ## Structure
 ```
-backend/            API Express (src/), tests Jest (tests/), Dockerfile
-frontend/           React + Vite, nginx.conf.template, Dockerfile multi-stage
+backend/            Express API (src/), Jest tests (tests/), Dockerfile
+frontend/           React + Vite, nginx.conf.template, multi-stage Dockerfile
 k8s/                postgres.yaml, backend.yaml, frontend.yaml
 monitoring/         prometheus.yml, alert.rules.yml, grafana/ (provisioning + dashboard)
 .github/workflows/  ci-cd.yml
-docs/               sorties de commandes pour le rapport
-docker-compose.yml  stack complète (3 tiers + monitoring)
+docs/               command outputs for the report, presentation script
+docker-compose.yml  full stack (3 tiers + monitoring)
 ```
